@@ -1,0 +1,69 @@
+# The Brain Standard
+
+A brain is a collection of small, dated claims that people and AI can check. Each record says what was observed, where the evidence came from, and what is still unknown. A map points readers to the records. You can follow the whole trail in a text editor.
+
+**Try it.** Where should a visitor return a watering can? Start with the [Night Garden map](examples/night-garden/MAP.md). It lists two answers from different dates. Open the records to see which rule the latest notice supports, what changed, and what the evidence says about weekends.
+
+The [v0.1 reading and writing guide](spec/v0.1/standard.md) explains how to answer from a record and how to add one to your own project. Use the starter below to check the example and create your first brain.
+
+## Follow one answer
+
+```mermaid
+flowchart LR
+    Reader -->|starts at| Map[MAP.md]
+    Map -->|links to| Record[Dated record]
+    Record -->|cites| Source[Source notice]
+    Records[Records folder] -->|map command| Map
+```
+
+Starter diagram maintained by the kit maintainers. Reviewed 2026-12-08.
+
+For a weekday return, the map entry is **[Watering can return at the north shed](examples/night-garden/records/can-return-north.md) — current**. Read the whole record in a text editor, or print it from the repository root:
+
+```sh
+python3 -c "from pathlib import Path; print(Path('examples/night-garden/records/can-return-north.md').read_text(encoding='utf-8'))"
+```
+
+Its output includes the record ID and the date the claim was checked:
+
+```text
+id: "can-return-north"
+…
+observed_on: "2026-04-04"
+```
+
+The body quotes the [April 1 notice](examples/night-garden/sources/return-notices.md). It covers weekdays. If someone asks where to leave a can on Sunday, the answer is “not in the brain.”
+
+## Start a brain in five minutes
+
+From the repository root, run the following command with Python 3.8 or newer. On Windows, use `py -3` wherever the guide shows `python3`.
+
+```sh
+python3 kit/brain.py check examples/night-garden
+```
+
+A successful check exits quietly.
+
+1. In your file manager, copy `examples/night-garden` to a new folder called `my-brain` beside `kit`. In its `brain.json`, change the ID to `tool-room` and keep the `visitor-rule` type.
+2. In your copy, replace the contents of `sources/return-notices.md` with this fictional notice: “Checked April 4, 2026. Return borrowed tools to the blue shelf.” Delete `records/can-return-east.md` from the copy.
+3. Rename the remaining record to `tool-return.md`. Set its ID to `tool-return`, its title to “Tool return”, and its summary to “Return borrowed tools to the blue shelf.” Replace the old body with a citation: `The [April 4 notice](../sources/return-notices.md) says, “Return borrowed tools to the blue shelf.”` Set `aliases` and `unknowns` to `[]`. Keep the dates and source path, which already match the new notice. This starter reads one JSON value per frontmatter field. Use double quotes for strings and for keys inside objects. For example, keep `sources: [{"path": "../sources/return-notices.md", "read_on": "2026-04-04"}]` on one line.
+4. Generate the map, then check it against the records:
+
+```sh
+python3 kit/brain.py map my-brain
+python3 kit/brain.py check my-brain
+```
+
+Open `my-brain/MAP.md` and follow **Tool return**. You can now answer where tools go and show the notice you used. To see the check catch a stale map, edit the record title and run `check` again. Run `map` followed by `check` to bring it up to date.
+
+This starter accepts local source paths and local record IDs. It checks record structure and map consistency. Publication also requires evidence review, privacy checks and a separately maintained gate.
+
+## Developer FAQ
+
+**What do I commit?** Keep the records, source files, `brain.json`, and generated `MAP.md` together. Reviewers can run `check` to see whether the map matches the records.
+
+**What happens when a rule changes?** Add a dated record with the new evidence. Mark the old record `superseded`, set its `successor` to the new ID, and regenerate the map. Both versions remain available for historical questions.
+
+**Does a passing check mean the claim is true?** A passing check establishes that the local record has the required fields, its source file exists, and the map agrees with the records. A reviewer still needs to read the cited passage and decide whether it supports the claim.
+
+[MIT licence](LICENSE)
