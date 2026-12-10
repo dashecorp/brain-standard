@@ -46,7 +46,7 @@ A successful check exits quietly.
 
 1. In your file manager, copy `examples/night-garden` to a new folder called `my-brain` beside `kit`. In its `brain.json`, change the ID to `tool-room` and keep the `visitor-rule` type.
 2. In your copy, replace the contents of `sources/return-notices.md` with this fictional notice: “Checked April 4, 2026. Return borrowed tools to the blue shelf.” Delete `records/can-return-east.md` from the copy.
-3. Rename the remaining record to `tool-return.md`. Set its ID to `tool-return`, its title to “Tool return”, and its summary to “Return borrowed tools to the blue shelf.” Replace the old body with a citation: `The [April 4 notice](../sources/return-notices.md) says, “Return borrowed tools to the blue shelf.”` Set `aliases` and `unknowns` to `[]`. Keep the dates and source path, which already match the new notice. This starter reads one JSON value per frontmatter field. Use double quotes for strings and for keys inside objects. For example, keep `sources: [{"path": "../sources/return-notices.md", "read_on": "2026-04-04"}]` on one line.
+3. Rename the remaining record to `tool-return.md`. Set its ID to `tool-return`, its title to “Tool return”, and its summary to “Return borrowed tools to the blue shelf.” Replace the old body with a citation: `The [April 4 notice](../sources/return-notices.md) says, “Return borrowed tools to the blue shelf.”` Set `aliases` and `unknowns` to `[]`. Keep the dates and source path, which already match the new notice. The starter reads a strict subset of YAML: plain or quoted strings, whole numbers, `null`, `true` and `false`, lists written `[a, b]` or one `- item` per line, and nested fields indented with spaces. Dates stay text, such as `2026-04-04`. A field can also hold one line of JSON, as in the example: `sources: [{"path": "../sources/return-notices.md", "read_on": "2026-04-04"}]`. Anchors, tags, comments, block text and tabs are rejected with the file and line, and so is a value that YAML tools could read in more than one way, such as `1.5` or `yes`. Quote those.
 4. Generate the map, then check it against the records:
 
 ```sh
@@ -57,6 +57,16 @@ python3 kit/brain.py check my-brain
 Open `my-brain/MAP.md` and follow **Tool return**. You can now answer where tools go and show the notice you used. To see the check catch a stale map, edit the record title and run `check` again. Run `map` followed by `check` to bring it up to date.
 
 This starter accepts local source paths and local record IDs. It checks record structure and map consistency. Publication also requires evidence review, privacy checks and a separately maintained gate.
+
+## This standard's own brain
+
+The standard follows itself. The [`brain/`](brain/MAP.md) folder holds its own design decisions as v0.1 records: why each record field exists, why `MAP.md` is generated, how references to another brain are written, the v0.1.0 version pin, and the YAML that kit 0.1.1 reads. Each record cites a passage of this repository's guide or kit. The Night Garden stays the teaching example.
+
+```sh
+python3 kit/brain.py check brain
+```
+
+The workflow runs this check on every pull request, so the standard fails its own build if its brain drifts.
 
 ## Developer FAQ
 

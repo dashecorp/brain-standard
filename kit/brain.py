@@ -12,6 +12,8 @@ import sys
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
+__version__ = "0.1.1"
+
 
 def unique_object(pairs):
     result = {}
@@ -30,25 +32,205 @@ def parse_json(text):
     return json.loads(text, object_pairs_hook=unique_object, parse_constant=reject_constant)
 
 
+# Frontmatter is read as a small, strict YAML subset: plain and quoted scalars, integers,
+# null, true and false, flow lists, block lists and nested mappings. A value may also be
+# written as one line of JSON. Everything else is rejected, including plain values that
+# YAML readers disagree on, so an accepted record reads the same in other YAML tools.
+# Dates and timestamps stay strings.
+FIELD = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(?: +(.*))?")
+INTEGER = re.compile(r"-?(?:0|[1-9][0-9]*)")
+NUMBER_LIKE = re.compile(
+    r"[-+]?(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?"
+    r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)|0[xo][0-9a-fA-F]+|[-+]?[0-9]+(?::[0-5]?[0-9])+"
+)
+AMBIGUOUS_WORDS = {"null", "true", "false", "yes", "no", "on", "off"}
+JSON_DECODER = json.JSONDecoder()
+
+
+def fail(number, message):
+    raise ValueError(f"line {number}: {message}")
+
+
+def is_item(text):
+    return text == "-" or text.startswith("- ")
+
+
+def take_quoted(text, start, number):
+    """Read the quoted string starting at text[start]; return it and the index after it."""
+    if text[start] == '"':
+        try:
+            return JSON_DECODER.raw_decode(text, start)
+        except ValueError as error:
+            fail(number, f"invalid double-quoted string: {getattr(error, 'msg', error)}")
+    parts, position = [], start + 1
+    while True:
+        end = text.find("'", position)
+        if end < 0:
+            fail(number, "unterminated single-quoted string")
+        parts.append(text[position:end])
+        if not text.startswith("''", end):
+            return "".join(parts), end + 1
+        parts.append("'")
+        position = end + 2
+
+
+def parse_plain(text, number, flow=False):
+    if not text:
+        fail(number, "expected a value")
+    if text[0] in "&*!":
+        fail(number, "anchors, aliases and tags are not supported")
+    if text[0] in "|>":
+        fail(number, "block scalars are not supported")
+    if text.startswith("#") or " #" in text:
+        fail(number, "comments are not supported")
+    if (text[0] in "%@`?:,[]{}" or is_item(text) or ": " in text or text.endswith(":")
+            or (flow and any(character in text for character in ",[]{}"))):
+        fail(number, f"unsupported plain value {text!r}; quote it")
+    if text in ("null", "~"):
+        return None
+    if text in ("true", "false"):
+        return text == "true"
+    if INTEGER.fullmatch(text):
+        return int(text)
+    if text.lower() in AMBIGUOUS_WORDS or NUMBER_LIKE.fullmatch(text):
+        fail(number, f"ambiguous plain value {text!r}; quote it")
+    return text
+
+
+def parse_flow_list(text, number):
+    items, position = [], 1
+    while True:
+        while text.startswith(" ", position):
+            position += 1
+        if position >= len(text):
+            fail(number, "unterminated flow list")
+        if text[position] == "]" and not items:
+            break
+        if text[position] in "\"'":
+            item, position = take_quoted(text, position, number)
+        else:
+            end = position
+            while end < len(text) and text[end] not in ",]":
+                end += 1
+            item, position = parse_plain(text[position:end].rstrip(" "), number, flow=True), end
+        items.append(item)
+        while text.startswith(" ", position):
+            position += 1
+        if position >= len(text):
+            fail(number, "unterminated flow list")
+        if text[position] == "]":
+            break
+        if not text.startswith(",", position):
+            fail(number, "expected ',' or ']' in a flow list")
+        position += 1
+    if text[position + 1:].strip():
+        fail(number, "unexpected text after a flow list")
+    return items
+
+
+def parse_value(text, number):
+    if text[0] in "[{":
+        try:
+            return parse_json(text)
+        except ValueError as error:
+            if text[0] == "{" or any(character in text[1:] for character in "[{"):
+                fail(number, f"invalid JSON value: {error}")
+        return parse_flow_list(text, number)
+    if text[0] in "\"'":
+        value, end = take_quoted(text, 0, number)
+        if text[end:].strip():
+            fail(number, "unexpected text after a quoted string")
+        return value
+    return parse_plain(text, number)
+
+
+def parse_nested(tokens, index, indent, list_may_align):
+    """Parse the block under a field or item that has no inline value; empty means null."""
+    if index < len(tokens):
+        _, column, text = tokens[index]
+        if column > indent or (list_may_align and column == indent and is_item(text)):
+            return parse_block(tokens, index, column)
+    return None, index
+
+
+def parse_block(tokens, index, indent):
+    if is_item(tokens[index][2]):
+        return parse_list(tokens, index, indent)
+    return parse_mapping(tokens, index, indent)
+
+
+def parse_mapping(tokens, index, indent):
+    result = {}
+    while index < len(tokens):
+        number, column, text = tokens[index]
+        if column < indent:
+            break
+        if column > indent:
+            fail(number, "unexpected indentation")
+        match = FIELD.fullmatch(text)
+        if not match:
+            fail(number, "expected 'field: value'")
+        key, value = match.groups()
+        if key in result:
+            fail(number, f"duplicate field {key!r}")
+        if value is None:
+            result[key], index = parse_nested(tokens, index + 1, indent, True)
+        else:
+            result[key], index = parse_value(value, number), index + 1
+    return result, index
+
+
+def parse_list(tokens, index, indent):
+    items = []
+    while index < len(tokens):
+        number, column, text = tokens[index]
+        if column < indent or (column == indent and not is_item(text)):
+            break
+        if column > indent:
+            fail(number, "unexpected indentation")
+        rest = text[1:].lstrip(" ")
+        if not rest:
+            item, index = parse_nested(tokens, index + 1, indent, False)
+        elif is_item(rest) or FIELD.fullmatch(rest):
+            tokens[index] = (number, column + len(text) - len(rest), rest)
+            item, index = parse_block(tokens, index, tokens[index][1])
+        else:
+            item, index = parse_value(rest, number), index + 1
+        items.append(item)
+    return items, index
+
+
+def parse_fields(numbered_lines):
+    tokens = []
+    for number, line in numbered_lines:
+        if not line.strip():
+            continue
+        text = line.lstrip(" ")
+        if text[0] == "\t":
+            fail(number, "tabs are not allowed for indentation")
+        if text.startswith("#"):
+            fail(number, "comments are not supported")
+        tokens.append((number, len(line) - len(text), text.rstrip()))
+    if not tokens:
+        return {}
+    if tokens[0][1] != 0:
+        fail(tokens[0][0], "unexpected indentation")
+    if is_item(tokens[0][2]):
+        fail(tokens[0][0], "frontmatter must be a mapping of fields")
+    fields, _ = parse_mapping(tokens, 0, 0)
+    return fields
+
+
 def read_frontmatter(path):
     lines = path.read_text(encoding="utf-8-sig").split("\n")
     if not lines or lines[0] != "---":
         raise ValueError("missing opening frontmatter delimiter")
-    fields = []
     for index, line in enumerate(lines[1:], start=1):
         if line == "---":
+            fields = parse_fields(enumerate(lines[1:index], start=2))
             if not any(body_line.strip() for body_line in lines[index + 1:]):
                 raise ValueError("record body must be non-empty")
-            return unique_object(fields)
-        if not line.strip():
-            continue
-        key, separator, value = line.partition(":")
-        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", key):
-            raise ValueError("expected a frontmatter field with a JSON value")
-        try:
-            fields.append((key, parse_json(value)))
-        except ValueError as error:
-            raise ValueError(f"{key}: {error}") from error
+            return fields
     raise ValueError("missing closing frontmatter delimiter")
 
 
@@ -239,6 +421,7 @@ def write_map(path, content, mode):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("command", choices=("map", "check"))
     parser.add_argument("root", type=Path, help="directory containing brain.json and records/")
     args = parser.parse_args(argv)

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/starter.yml'
+      - 'brain/**'
       - 'examples/night-garden/**'
       - 'kit/**'
       - 'spec/v0.1/standard.md'
@@ -32,3 +33,4 @@ jobs:
       - run: ${{ matrix.python }} --version
       - run: ${{ matrix.python }} -m unittest discover -s kit -v
       - run: ${{ matrix.python }} kit/brain.py check examples/night-garden
+      - run: ${{ matrix.python }} kit/brain.py check brain
