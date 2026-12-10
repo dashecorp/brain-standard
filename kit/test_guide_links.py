@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "https://github.com/dashecorp/brain-standard"
-REVISION = "v0.1.0"
+REVISION = "v0.1.3"
 GUIDE = "spec/v0.1/standard.md"
 EXAMPLE = "examples/night-garden"
 

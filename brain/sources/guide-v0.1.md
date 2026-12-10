@@ -18,7 +18,7 @@ Passages copied word for word from `spec/v0.1/standard.md` in this repository, r
 
 ## Worked answer links
 
-“Open the [Night Garden map](https://github.com/dashecorp/brain-standard/blob/v0.1.0/examples/night-garden/MAP.md).”
+“Open the [Night Garden map](https://github.com/dashecorp/brain-standard/blob/v0.1.3/examples/night-garden/MAP.md).”
 
 ## Record fields
 
@@ -43,7 +43,7 @@ Passages copied word for word from `spec/v0.1/standard.md` in this repository, r
 
 ## Tooling
 
-“From kit 0.1.2 it also refuses common patterns of secrets, account and card numbers, email addresses, phone numbers and instructions addressed to an AI reader. That content check is a baseline, not a guarantee: a person still reviews each record before publication.”
+“From kit 0.1.2 it also refuses common patterns of secrets, account and card numbers, email addresses, phone numbers and instructions addressed to an AI reader. Kit 0.1.3 adds national identity numbers and runs the check on the records, every cited source, every other file under `sources/`, `brain.json` and the Markdown files in the brain's root folder. That content check is a baseline, not a guarantee: a person still reviews each record before publication.”
 
 ## Refer to another brain
 

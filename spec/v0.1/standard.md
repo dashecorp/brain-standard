@@ -13,7 +13,7 @@ A brain keeps one independently checkable claim per record. Its map helps you fi
 
 In a local clone, start at `examples/night-garden/MAP.md` and follow its record links. The five-minute walkthrough is in the root `README.md`.
 
-Open the [Night Garden map](https://github.com/dashecorp/brain-standard/blob/v0.1.0/examples/night-garden/MAP.md). The older record sends you to the current one. For a weekday visit, the answer is the north shed. The notice says, “return the watering cans to the north shed on weekdays.” Record `can-return-north` was checked on 2026-04-04 and cites a notice effective April 1. For a Sunday visit, the answer is “not in the brain”: the notice covers weekdays only. [Current record](https://github.com/dashecorp/brain-standard/blob/v0.1.0/examples/night-garden/records/can-return-north.md) · [Source notice](https://github.com/dashecorp/brain-standard/blob/v0.1.0/examples/night-garden/sources/return-notices.md)
+Open the [Night Garden map](https://github.com/dashecorp/brain-standard/blob/v0.1.3/examples/night-garden/MAP.md). The older record sends you to the current one. For a weekday visit, the answer is the north shed. The notice says, “return the watering cans to the north shed on weekdays.” Record `can-return-north` was checked on 2026-04-04 and cites a notice effective April 1. For a Sunday visit, the answer is “not in the brain”: the notice covers weekdays only. [Current record](https://github.com/dashecorp/brain-standard/blob/v0.1.3/examples/night-garden/records/can-return-north.md) · [Source notice](https://github.com/dashecorp/brain-standard/blob/v0.1.3/examples/night-garden/sources/return-notices.md)
 
 ## Write one record
 
@@ -32,9 +32,9 @@ When one fact changes, add its replacement and update the old record’s status 
 
 ## Start a small brain
 
-Copy the [example folder](https://github.com/dashecorp/brain-standard/tree/v0.1.0/examples/night-garden) into your project. Give the brain its own ID in `brain.json` and list the record types it accepts. Replace the garden notices with evidence you may share. Write one current record about your project and remove the fictional records. Generate `MAP.md` from the records: one linked title and status per record, sorted by ID. The example includes the expected map for comparison.
+Copy the [example folder](https://github.com/dashecorp/brain-standard/tree/v0.1.3/examples/night-garden) into your project. Give the brain its own ID in `brain.json` and list the record types it accepts. Replace the garden notices with evidence you may share. Write one current record about your project and remove the fictional records. Generate `MAP.md` from the records: one linked title and status per record, sorted by ID. The example includes the expected map for comparison.
 
-Have another reader start at the map and answer one question from your source. Ask a second question whose answer you deliberately left unknown. Before accepting changes, use a version-pinned gate, maintained separately from record edits, to check the record shape and size, IDs and references, source dates, and map against regenerated output. Check for secrets, personal data and instruction-like content before publication. The [five-minute starter](https://github.com/dashecorp/brain-standard/blob/v0.1.0/README.md#start-a-brain-in-five-minutes) runs the local structure and map checks.
+Have another reader start at the map and answer one question from your source. Ask a second question whose answer you deliberately left unknown. Before accepting changes, use a version-pinned gate, maintained separately from record edits, to check the record shape and size, IDs and references, source dates, and map against regenerated output. Check for secrets, personal data and instruction-like content before publication. The [five-minute starter](https://github.com/dashecorp/brain-standard/blob/v0.1.3/README.md#start-a-brain-in-five-minutes) runs the local structure and map checks.
 
 ### Tooling
 
@@ -45,7 +45,7 @@ python3 kit/brain.py map <dir>
 python3 kit/brain.py check <dir>
 ```
 
-`map` writes `<dir>/MAP.md` from the records. `check` verifies the records, sources, dates, IDs, body links and map, and exits non-zero on the first broken record. From kit 0.1.2 it also refuses common patterns of secrets, account and card numbers, email addresses, phone numbers and instructions addressed to an AI reader. That content check is a baseline, not a guarantee: a person still reviews each record before publication.
+`map` writes `<dir>/MAP.md` from the records. `check` verifies the records, sources, dates, IDs, body links and map, and exits non-zero on the first broken record. From kit 0.1.2 it also refuses common patterns of secrets, account and card numbers, email addresses, phone numbers and instructions addressed to an AI reader. Kit 0.1.3 adds national identity numbers and runs the check on the records, every cited source, every other file under `sources/`, `brain.json` and the Markdown files in the brain's root folder. That content check is a baseline, not a guarantee: a person still reviews each record before publication.
 
 ## Refer to another brain
 
