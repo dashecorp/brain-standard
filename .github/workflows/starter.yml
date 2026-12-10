@@ -9,6 +9,15 @@ on:
       - 'kit/**'
       - 'spec/v0.1/standard.md'
       - 'README.md'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/starter.yml'
+      - 'brain/**'
+      - 'examples/night-garden/**'
+      - 'kit/**'
+      - 'spec/v0.1/standard.md'
+      - 'README.md'
 
 permissions:
   contents: read
@@ -22,6 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-24.04
+            python: python3
           - os: macos-15
             python: python3
           - os: windows-2025
@@ -34,3 +45,22 @@ jobs:
       - run: ${{ matrix.python }} -m unittest discover -s kit -v
       - run: ${{ matrix.python }} kit/brain.py check examples/night-garden
       - run: ${{ matrix.python }} kit/brain.py check brain
+
+  # The kit's stated minimum. setup-python publishes Python 3.8 builds for Ubuntu 22.04,
+  # not for 24.04, so this job runs on 22.04 and fails if the interpreter is not 3.8.
+  starter-minimum:
+    name: Starter on Python 3.8
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: '3.8'
+      - run: python --version
+      - run: python -c "import sys; assert sys.version_info[:2] == (3, 8), sys.version"
+      - run: python -m unittest discover -s kit -v
+      - run: python kit/brain.py check examples/night-garden
+      - run: python kit/brain.py check brain
