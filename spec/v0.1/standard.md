@@ -17,7 +17,7 @@ Open the [Night Garden map](https://github.com/dashecorp/brain-standard/blob/v0.
 
 ## Write one record
 
-Use a Markdown file under `records/` with YAML frontmatter. Copy the current example above as a starting point. Keep the claim in the body readable without its metadata.
+Use a Markdown file under `records/` with frontmatter between two `---` lines. The frontmatter is a strict subset of YAML: one `key: value` per line, lists written `[a, b]` or one `- item` per line, and nested fields indented with spaces. Quote a value that YAML tools could read more than one way, such as `"1.5"`, `"yes"` or text containing `: `. Copy the current example above as a starting point. Keep the claim in the body readable without its metadata.
 
 | Field | What belongs there |
 |---|---|
@@ -35,6 +35,17 @@ When one fact changes, add its replacement and update the old record’s status 
 Copy the [example folder](https://github.com/dashecorp/brain-standard/tree/v0.1.0/examples/night-garden) into your project. Give the brain its own ID in `brain.json` and list the record types it accepts. Replace the garden notices with evidence you may share. Write one current record about your project and remove the fictional records. Generate `MAP.md` from the records: one linked title and status per record, sorted by ID. The example includes the expected map for comparison.
 
 Have another reader start at the map and answer one question from your source. Ask a second question whose answer you deliberately left unknown. Before accepting changes, use a version-pinned gate, maintained separately from record edits, to check the record shape and size, IDs and references, source dates, and map against regenerated output. Check for secrets, personal data and instruction-like content before publication. The [five-minute starter](https://github.com/dashecorp/brain-standard/blob/v0.1.0/README.md#start-a-brain-in-five-minutes) runs the local structure and map checks.
+
+### Tooling
+
+The reference kit is one Python file, `kit/brain.py`, in the brain-standard repository. It needs Python 3.8 or newer and nothing else. Run it from the folder that holds `kit/`:
+
+```sh
+python3 kit/brain.py map <dir>
+python3 kit/brain.py check <dir>
+```
+
+`map` writes `<dir>/MAP.md` from the records. `check` verifies the records, sources, dates, IDs, body links and map, and exits non-zero on the first broken record. From kit 0.1.2 it also refuses common patterns of secrets, account and card numbers, email addresses, phone numbers and instructions addressed to an AI reader. That content check is a baseline, not a guarantee: a person still reviews each record before publication.
 
 ## Refer to another brain
 

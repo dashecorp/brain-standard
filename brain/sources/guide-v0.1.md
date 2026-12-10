@@ -39,6 +39,12 @@ Passages copied word for word from `spec/v0.1/standard.md` in this repository, r
 
 “Before accepting changes, use a version-pinned gate, maintained separately from record edits, to check the record shape and size, IDs and references, source dates, and map against regenerated output.”
 
+“Check for secrets, personal data and instruction-like content before publication.”
+
+## Tooling
+
+“From kit 0.1.2 it also refuses common patterns of secrets, account and card numbers, email addresses, phone numbers and instructions addressed to an AI reader. That content check is a baseline, not a guarantee: a person still reviews each record before publication.”
+
 ## Refer to another brain
 
 “Use `<brain>:<id>` for a record in another brain. Declare the referenced brain in `references.json` and follow references only down the declared hierarchy and within the reader’s access. Use the target brain’s map to locate candidate records. Open the record and match its frontmatter `id` to the reference before citing the record and date. A title or filename alone does not establish an ID. If access or resolution fails, report that gap. The Night Garden example is self-contained.”

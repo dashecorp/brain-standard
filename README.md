@@ -56,17 +56,35 @@ python3 kit/brain.py check my-brain
 
 Open `my-brain/MAP.md` and follow **Tool return**. You can now answer where tools go and show the notice you used. To see the check catch a stale map, edit the record title and run `check` again. Run `map` followed by `check` to bring it up to date.
 
-This starter accepts local source paths and local record IDs. It checks record structure and map consistency. Publication also requires evidence review, privacy checks and a separately maintained gate.
+When `check` fails, it names the file, the line and what to change. Writing `title: Tool : return` without quotes, for example, gives:
+
+```text
+brain: records/tool-return.md: line 4: unsupported plain value 'Tool : return'; quote it, for example: title: "Tool : return"
+```
+
+This starter accepts local source paths and local record IDs. It checks record structure and map consistency.
+
+### What the check refuses
+
+Besides the record shape and the map, kit 0.1.2 refuses:
+
+- an `observed_on` after today's UTC date, or earlier than the `read_on` of one of its sources, and a `read_on` after today;
+- a record ID outside the pattern: lowercase letters, digits, `-`, `_` and `.`, with `/` between segments, and no spaces or `..`, such as `tool-return` or `compute/example-cloud/gpu-small`;
+- a relative link in a record body whose target does not exist on disk with that exact spelling. The target may lie outside the brain, such as the code a record describes. Links inside code are skipped, and web links and `#anchors` are not followed;
+- a file in `records/` that is not a `.md` record. `.DS_Store`, `Thumbs.db` and `desktop.ini` are skipped;
+- content: likely secrets (common token prefixes such as `ghp_`, `github_pat_`, `sk-`, `AKIA` and `xox`, private key blocks, and a password, token or key assigned a value), IBANs with a valid check digit, card numbers that pass the Luhn check, email addresses other than `example.com` and reserved test domains such as `.test`, phone numbers in international `+` form or a clear national format, and common phrases that address instructions to an AI reader.
+
+The content check reads the whole record, frontmatter and body, and every `.md` file under `sources/`. It reads code spans and code blocks too, because they are published as well. An error names the file, the line and the rule, never the matched text. The content check is a baseline, not a guarantee: it misses patterns it does not know, and it can refuse an unusual harmless line. Rewrite such a line, for example with a placeholder such as `<token>` in place of a value. Publication also requires evidence review, privacy checks and a separately maintained gate.
 
 ## This standard's own brain
 
-The standard follows itself. The [`brain/`](brain/MAP.md) folder holds its own design decisions as v0.1 records: why each record field exists, why `MAP.md` is generated, how references to another brain are written, the v0.1.0 version pin, and the YAML that kit 0.1.1 reads. Each record cites a passage of this repository's guide or kit. The Night Garden stays the teaching example.
+The standard follows itself. The [`brain/`](brain/MAP.md) folder holds its own design decisions as v0.1 records: why each record field exists, why `MAP.md` is generated, how references to another brain are written, the v0.1.0 version pin, the YAML that kit 0.1.1 reads, and the content check that kit 0.1.2 adds. Each record cites a passage of this repository's guide or kit. The Night Garden stays the teaching example.
 
 ```sh
 python3 kit/brain.py check brain
 ```
 
-The workflow runs this check on every pull request, so the standard fails its own build if its brain drifts.
+The workflow runs this check on every pull request and every push to `main`, on Linux, macOS and Windows and on Python 3.8, so the standard fails its own build if its brain drifts.
 
 ## Developer FAQ
 
