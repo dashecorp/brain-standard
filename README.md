@@ -8,7 +8,8 @@ The [v0.1 reading and writing guide](spec/v0.1/standard.md) explains how to answ
 
 ## Follow one answer
 
-```mermaid
+```mermaid doc:illustrative
+%% illustrative: owner=lead; checked_on=2026-12-13; review_by=2027-03-13
 flowchart LR
     Reader -->|starts at| Map[MAP.md]
     Map -->|links to| Record[Dated record]
@@ -18,19 +19,7 @@ flowchart LR
 
 Starter diagram maintained by the kit maintainers. Reviewed 2026-12-08.
 
-For a weekday return, the map entry is **[Watering can return at the north shed](examples/night-garden/records/can-return-north.md) — current**. Read the whole record in a text editor, or print it from the repository root:
-
-```sh
-python3 -c "from pathlib import Path; print(Path('examples/night-garden/records/can-return-north.md').read_text(encoding='utf-8'))"
-```
-
-Its output includes the record ID and the date the claim was checked:
-
-```text
-id: "can-return-north"
-…
-observed_on: "2026-04-04"
-```
+For a weekday return, the map entry is **[Watering can return at the north shed](examples/night-garden/records/can-return-north.md) — current**. Open the record in a text editor. Its frontmatter includes the record ID, `id: "can-return-north"`, and the date the claim was checked, `observed_on: "2026-04-04"`.
 
 The body quotes the [April 1 notice](examples/night-garden/sources/return-notices.md). It covers weekdays. If someone asks where to leave a can on Sunday, the answer is “not in the brain.”
 
@@ -38,44 +27,40 @@ The body quotes the [April 1 notice](examples/night-garden/sources/return-notice
 
 From the repository root, run the following command with Python 3.8 or newer. On Windows, use `py -3` wherever the guide shows `python3`.
 
-```sh
+```sh doc:run
 python3 kit/brain.py check examples/night-garden
 ```
 
 A successful check exits quietly.
 
-1. In your file manager, copy `examples/night-garden` to a new folder called `my-brain` beside `kit`. In its `brain.json`, change the ID to `tool-room` and keep the `visitor-rule` type.
+1. In your file manager, copy `examples/night-garden` to a new folder called `my-brain` beside `kit`. In the copy, delete the generated `MAP.md` and `LINKS.json`: they belong to the Night Garden, and `map` writes your own in step 4. In its `brain.json`, change the ID to `tool-room` and keep the `visitor-rule` type.
 2. In your copy, replace the contents of `sources/return-notices.md` with this fictional notice: “Checked April 4, 2026. Return borrowed tools to the blue shelf.” Delete `records/can-return-east.md` from the copy.
 3. Rename the remaining record to `tool-return.md`. Set its ID to `tool-return`, its title to “Tool return”, and its summary to “Return borrowed tools to the blue shelf.” Replace the old body with a citation: `The [April 4 notice](../sources/return-notices.md) says, “Return borrowed tools to the blue shelf.”` Set `aliases` and `unknowns` to `[]`. Keep the dates and source path, which already match the new notice. The starter reads a strict subset of YAML: plain or quoted strings, whole numbers, `null`, `true` and `false`, lists written `[a, b]` or one `- item` per line, and nested fields indented with spaces. Dates stay text, such as `2026-04-04`. A field can also hold one line of JSON, as in the example: `sources: [{"path": "../sources/return-notices.md", "read_on": "2026-04-04"}]`. Anchors, tags, comments, block text and tabs are rejected with the file and line, and so is a value that YAML tools could read in more than one way, such as `1.5` or `yes`. Quote those.
 4. Generate the map, then check it against the records:
 
-```sh
+```sh doc:ci
 python3 kit/brain.py map my-brain
 python3 kit/brain.py check my-brain
 ```
 
 Open `my-brain/MAP.md` and follow **Tool return**. You can now answer where tools go and show the notice you used. To see the check catch a stale map, edit the record title and run `check` again. Run `map` followed by `check` to bring it up to date.
 
-When `check` fails, it names the file, the line and what to change. Writing `title: Tool : return` without quotes, for example, gives:
-
-```text
-brain: records/tool-return.md: line 4: unsupported plain value; quote it, for example: title: "Tool : return"
-```
+When `check` fails, it names the file, the line and what to change. Writing `title: Tool : return` without quotes, for example, gives `brain: records/tool-return.md: line 4: unsupported plain value; quote it, for example: title: "Tool : return"`. <!-- verified-by: kit/test_brain.py > ParseHintTest.test_unquoted_colon_gives_line_and_example -->
 
 An error never repeats the value it found, because that value could be the secret or personal data the check exists to keep out of logs.
 
-This starter accepts local source paths and local record IDs. It checks record structure and map consistency.
+This starter accepts local source paths and local record IDs. It checks record structure and map consistency. Kit 0.1.4 adds links to another brain's records, written `<brain>:<id>`, under the rules in the guide's [Refer to another brain](spec/v0.1/standard.md#refer-to-another-brain).
 
 ### What the check refuses
 
-Besides the record shape and the map, kit 0.1.3 refuses:
+Besides the record shape and the map, kit 0.1.4 refuses:
 
-- an `observed_on` after today's UTC date, or earlier than the `read_on` of one of its sources, and a `read_on` after today;
-- a record ID outside the pattern: lowercase letters, digits, `-`, `_` and `.`, with `/` between segments, and no spaces or `..`, such as `tool-return` or `compute/example-cloud/gpu-small`;
-- a relative link in a record body whose target does not exist on disk with that exact spelling. The target may lie outside the brain, such as the code a record describes. Links inside code are skipped, and web links and `#anchors` are not followed;
-- a file in `records/` that is not a `.md` record. `.DS_Store`, `Thumbs.db` and `desktop.ini` are skipped;
-- a cited source, or any file under `sources/`, that is not UTF-8 text, such as an image or a PDF. The content check cannot read it, so cite a text copy of the evidence instead;
-- content, as listed below.
+- an `observed_on` after today's UTC date, or earlier than the `read_on` of one of its sources, and a `read_on` after today; <!-- verified-by: kit/test_brain.py > CheapCheckTest.test_future_observation_is_rejected --> <!-- verified-by: kit/test_brain.py > CheapCheckTest.test_observation_before_reading_the_source_is_rejected -->
+- a record ID outside the pattern: lowercase letters, digits, `-`, `_` and `.`, with `/` between segments, and no spaces or `..`, such as `tool-return` or `compute/example-cloud/gpu-small`; <!-- verified-by: kit/test_brain.py > CheapCheckTest.test_record_id_pattern -->
+- a relative link in a record body whose target does not exist on disk with that exact spelling. The target may lie outside the brain, such as the code a record describes. Links inside code are skipped, and web links and `#anchors` are not followed; <!-- verified-by: kit/test_brain.py > CheapCheckTest.test_broken_body_links_are_rejected -->
+- a file in `records/` that is not a `.md` record. `.DS_Store`, `Thumbs.db` and `desktop.ini` are skipped; <!-- verified-by: kit/test_brain.py > CheapCheckTest.test_stray_files_in_records_are_rejected -->
+- a cited source, or any file under `sources/`, that is not UTF-8 text, such as an image or a PDF. The content check cannot read it, so cite a text copy of the evidence instead; <!-- verified-by: kit/test_brain.py > CoverageTest.test_binary_or_undecodable_cited_source_is_refused -->
+- content, as listed below. <!-- verified-by: kit/test_brain.py > ContentCheckTest.test_refused_content_names_line_and_rule_but_not_text -->
 
 The content check reads:
 
@@ -84,7 +69,10 @@ The content check reads:
 - every other file under `sources/`, whatever its extension;
 - `brain.json`;
 - every Markdown file in the brain's root folder, such as `README.md` and `MAP.md`;
+- the generated `LINKS.json` and the `inbound` output;
 - the names of those files and of the records.
+
+From kit 0.1.4 it also reads each value of a record and of `brain.json` once its JSON escapes are decoded. The rules for instructions to an AI reader run on the records and sources, not on the files the kit generates.
 
 It reads code spans and code blocks too, because they are published as well. It does not read other folders, such as data or site files beside the brain; check those with a dedicated scanner. It refuses:
 
@@ -101,9 +89,9 @@ An error names the file, the line and the rule, never the matched text. The cont
 
 ## This standard's own brain
 
-The standard follows itself. The [`brain/`](brain/MAP.md) folder holds its own design decisions as v0.1 records: why each record field exists, why `MAP.md` is generated, how references to another brain are written, the release tag the guide links pin, the YAML that kit 0.1.1 reads, the content check that kit 0.1.2 adds, and how kit 0.1.3 widens it. Each record cites a passage of this repository's guide or kit. The Night Garden stays the teaching example.
+The standard follows itself. The [`brain/`](brain/MAP.md) folder holds its own design decisions as v0.1 records: why each record field exists, why `MAP.md` is generated, how references to another brain are written, the release tag the guide links pin, the YAML that kit 0.1.1 reads, the content check that kit 0.1.2 adds, how kit 0.1.3 widens it, and how kit 0.1.4 links brains and checks decoded and generated values. Its wall is `shared`. Each record cites a passage of this repository's guide or kit. The Night Garden stays the teaching example.
 
-```sh
+```sh doc:run
 python3 kit/brain.py check brain
 ```
 
@@ -111,13 +99,23 @@ The workflow runs this check on every pull request and every push to `main`, on 
 
 ## Developer FAQ
 
-**What do I commit?** Keep the records, source files, `brain.json`, and generated `MAP.md` together. Reviewers can run `check` to see whether the map matches the records.
+**What do I commit?** Keep the records, source files, `brain.json`, and generated `MAP.md` together; from kit 0.1.4, also the generated `LINKS.json`. Reviewers can run `check` to see whether the map matches the records.
 
 **What happens when a rule changes?** Add a dated record with the new evidence. Mark the old record `superseded`, set its `successor` to the new ID, and regenerate the map. Both versions remain available for historical questions.
 
 **Does a passing check mean the claim is true?** A passing check establishes that the local record has the required fields, its source file exists, and the map agrees with the records. A reviewer still needs to read the cited passage and decide whether it supports the claim.
 
 ## Changelog
+
+**0.1.4**
+
+- A record links to another brain's record in `links`, written `<brain>:<id>`. `brain.json` gives the brain's `wall` and declares every other brain it links to under `brains`, each with its wall. The check allows links within the brain's own wall and down to a `shared` brain, and refuses links between two walls, links to undeclared brains and links from a `shared` brain to any other wall.
+- The brain's `id` in `brain.json` must be a brain ID: lowercase letters, digits, `-`, `_` and `.`, with no spaces, `:` or `..`.
+- `check --registry FILE --expect-id ID` holds the brain's ID, its wall and the declared brains to a gate's registry, a file outside the brain, and to the brain ID the gate expects.
+- `map` also writes `LINKS.json`, each record's links out and the local records that link to it; `check` refuses it when missing or stale. The content check also reads the generated `MAP.md`, `LINKS.json` and inbound list, and each value of a record and of `brain.json` once its JSON escapes are decoded, so a value hidden behind an escape is refused.
+- `inbound <brain> <other-brain>...` prints the links from brains on disk into a brain.
+- The `shared_reference` field is still read, checked like a link and reported as deprecated.
+- Breaking: every 0.1.3 brain runs `map` once and commits `LINKS.json`. A brain declares its `wall` when it links to another brain or its gate passes a registry. A brain `id` outside the brain ID pattern must be renamed. `LINKS.json` is a reserved name in the brain root; `map` replaces only an index it wrote for this brain's ID and wall, and a record cannot cite `MAP.md` or `LINKS.json`. A brain with `shared_reference` must declare that brain under `brains` and give its `wall`.
 
 **0.1.3**
 
