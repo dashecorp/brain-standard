@@ -1,4 +1,5 @@
 {
   "id": "brain-standard",
-  "types": ["design-decision"]
+  "types": ["design-decision"],
+  "wall": "shared"
 }

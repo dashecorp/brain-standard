@@ -15,7 +15,8 @@ from tempfile import NamedTemporaryFile
 import unicodedata
 from urllib.parse import quote, unquote
 
-__version__ = "0.1.3"
+# A draft until the owner approves the release; the release commit sets "0.1.4".
+__version__ = "0.1.4"
 
 
 # Errors never repeat a value from the brain: they name the file, the line, the field and
@@ -23,18 +24,33 @@ __version__ = "0.1.3"
 SAFE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,39}")
 
 
-def field_name(key):
-    """Name a duplicate field only when its name cannot carry a number or other data."""
-    if SAFE_NAME.fullmatch(key) and not re.search(r"[0-9]{4}", key):
+# Keys the kit itself defines. An error names a key only when it is one of these, so a key a
+# writer made up, which could hold refused content behind a JSON escape, is never printed.
+KIT_KEYS = frozenset({
+    "id", "type", "title", "summary", "aliases", "status", "successor", "observed_on", "sources", "links",
+    "unknowns", "shared_reference", "path", "read_on", "types", "wall", "brains", "repository", "revision",
+})
+
+
+def field_name(key, written=True):
+    """Name a duplicate field. A key written as plain frontmatter text was content-checked as
+    written, so it is named when it cannot carry a number. A JSON key may hide content behind an
+    escape, so it is named only when the kit defines it."""
+    if key in KIT_KEYS or (written and SAFE_NAME.fullmatch(key) and not re.search(r"[0-9]{4}", key)):
         return f"duplicate field {key!r}"
     return "duplicate field"
+
+
+def key_label(key, position):
+    """A key's name for an error: a key the kit defines by name, any other by its position."""
+    return key if key in KIT_KEYS else f"the field at position {position}"
 
 
 def unique_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError(field_name(key))
+            raise ValueError(field_name(key, written=False))
         result[key] = value
     return result
 
@@ -316,7 +332,9 @@ def read_frontmatter(text, positions=None):
 # account and card numbers, national identity numbers, personal contact details and
 # instructions addressed to an AI reader. It reads every record, frontmatter and body, every
 # cited source and every file under sources/ whatever the extension, brain.json, and the
-# Markdown files in the brain's root folder, code spans included. It reports the file, the
+# Markdown files in the brain's root folder, code spans included. From kit 0.1.4 it also
+# reads each value of a record and of brain.json once its JSON escapes are decoded, and the
+# MAP.md, LINKS.json and inbound output the kit generates. It reports the file, the
 # line and the rule and never the matched text, so a refused secret does not reach a log.
 # A pattern it does not know passes: publication still needs a person or a dedicated
 # scanner to review the record.
@@ -617,8 +635,9 @@ def only_digits(text):
     return re.sub(r"[^0-9]", "", text)
 
 
-def content_findings(text):
-    """Return sorted (line, rule) pairs for text the content check refuses."""
+def content_findings(text, instructions=True):
+    """Return sorted (line, rule) pairs for text the content check refuses. instructions=False
+    leaves out the rules for instructions to an AI reader, for text whose syntax the kit writes."""
     text = INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
     found = set()
 
@@ -668,17 +687,51 @@ def content_findings(text):
         if not email_allowed(match.group(1), match.group(2)):
             add(match.start(), "email address (only example.com, reserved test domains and no-reply addresses"
                                " are allowed)")
-    for rule, pattern in INSTRUCTION_RULES:
+    for rule, pattern in INSTRUCTION_RULES if instructions else ():
         for match in pattern.finditer(text):
             add(match.start(), f"instruction-like text ({rule})")
     return sorted(found)
 
 
-def check_content(text):
-    findings = content_findings(text)
+def check_content(text, instructions=True):
+    findings = content_findings(text, instructions)
     if findings:
         raise ValueError("\n".join(
             f"line {line}: content check refused {rule}; the matched text is not shown" for line, rule in findings))
+
+
+def decoded_strings(value):
+    """The texts the content check reads in a parsed JSON or frontmatter value: every string,
+    each ':'-separated part of a string on its own (the brain and ID of a '<brain>:<id>' link,
+    since a number right after ':' does not count as one), and each key with its value as
+    'key: value', since a key such as password gives the value its meaning."""
+    if isinstance(value, str):
+        yield value
+        if ":" in value:
+            yield from value.split(":")
+    elif isinstance(value, list):
+        for item in value:
+            yield from decoded_strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from decoded_strings(key)
+            yield from decoded_strings(item)
+            if not isinstance(item, (list, dict)):
+                yield f"{key}: {item if isinstance(item, str) else json.dumps(item)}"
+
+
+def check_decoded(fields, positions=None):
+    """Run the content check on each value after parsing. The text check reads a value as written,
+    and a JSON escape (a backslash and u0067 for g) hides what it decodes to, for example in a title
+    that MAP.md shows with Markdown escapes that hide it again."""
+    for position, (key, value) in enumerate(fields.items(), start=1):
+        for text in decoded_strings({key: value}):
+            findings = content_findings(text)
+            if findings:
+                line = (positions or {}).get(key)
+                where = f"line {line}: " if line else ""
+                raise ValueError(f"{where}content check refused {findings[0][1]} in {key_label(key, position)} once"
+                                 " its JSON escapes are decoded; the matched text is not shown")
 
 
 def inside_root(root, path):
@@ -746,12 +799,44 @@ def today_utc():
 RECORD_ID = re.compile(r"[a-z0-9][a-z0-9_.-]*(?:/[a-z0-9][a-z0-9_.-]*)*")
 
 
+# One entry per row of the spec's field table. None marks a field with its own
+# date, source or conditional successor checks in validate_record.
+FIELD_ROWS = (
+    ({"id": require_text, "type": require_text},
+     "A stable ID unique in this brain and a type listed in its `brain.json`."),
+    ({"title": require_text, "summary": require_text, "aliases": require_strings},
+     "A short title, one sentence summarizing the claim, and alternate search terms. An empty list is fine."),
+    ({"status": require_text, "successor": None},
+     "Use `current` for the applicable record. When evidence replaces it, keep the old record, "
+     "set its status to `superseded`, and name the replacement ID in `successor`."),
+    ({"observed_on": None},
+     "The date the claim was checked, in YYYY-MM-DD format."),
+    ({"sources": None},
+     "Evidence supporting the claim. In the example each entry gives a path relative to the record and a "
+     "`read_on` date. Identify the supporting passage in the body and include its effective dates "
+     "when the source gives them."),
+    ({"links": require_strings, "unknowns": require_strings},
+     "Related record IDs and questions the evidence leaves open. A record of another brain is written "
+     "`<brain>:<id>`. Use empty lists when appropriate."),
+)
+
+
+def render_fields():
+    lines = ["| Field | What belongs there |", "|---|---|"]
+    for fields, description in FIELD_ROWS:
+        names = ", ".join(f"`{name}`" for name in fields)
+        lines.append(f"| {names} | {description} |")
+    return "\n".join(lines) + "\n"
+
+
 def validate_record(root, path, record, types):
     """Check one record's fields; return the resolved paths of the sources it cites."""
-    for key in ("id", "type", "title", "summary", "status"):
-        require_text(record, key)
-    for key in ("aliases", "links", "unknowns"):
-        require_strings(record, key)
+    # Check all text fields before lists to preserve which error is reported first.
+    for check in (require_text, require_strings):
+        for fields, _ in FIELD_ROWS:
+            for key, validator in fields.items():
+                if validator is check:
+                    check(record, key)
     observed_on = require_date(record, "observed_on")
     today = today_utc()
     if observed_on > today:
@@ -865,9 +950,9 @@ def prefixed(relative, error):
     return ValueError("\n".join(f"{label}: {line}" for line in describe(error).split("\n")))
 
 
-def check_file_content(root, path, relative):
+def check_file_content(root, path, relative, instructions=True):
     try:
-        check_content(read_text(inside_root(root, path)))
+        check_content(read_text(inside_root(root, path)), instructions)
     except (OSError, ValueError, RuntimeError) as error:
         raise prefixed(relative, error) from error
 
@@ -898,13 +983,170 @@ def check_file_names(root, paths):
                              " the name is not shown, rename the file")
 
 
-def validate_references(records):
+# Walls and links between brains (kit 0.1.4). A brain may declare its wall, a lowercase name;
+# the name "shared" marks a brain that every wall may link down to. brain.json lists under
+# "brains" every other brain its records link to, each with that brain's wall, and a record
+# links to another brain's record as "<brain>:<id>" in links. The check allows a link within
+# the brain's own wall and down to a shared brain; it refuses a link between two walls, and a
+# shared brain links only to shared brains. A sealed wall is never declared, so every link to
+# it fails. The declarations are the writer's own: a gate that passes a registry, a file the
+# writer cannot edit, has them checked against it.
+SHARED_WALL = "shared"
+WALL_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+BRAIN_ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}")
+BRAIN_ENTRY_KEYS = ("wall", "repository", "revision")
+BRAINS_HINT = " for example: \"brains\": {\"shared-handbook\": {\"wall\": \"shared\"}}"
+LINK_HINT = " for example: links: [shared-handbook:tool-return]"
+
+
+def require_wall(value, what):
+    if not isinstance(value, str) or not WALL_NAME.fullmatch(value):
+        raise ValueError(f"{what} must be a wall name of lowercase letters, digits and '-', for example:"
+                         " \"wall\": \"shared\" or \"wall\": \"example-company\"")
+    return value
+
+
+def valid_brain_id(name):
+    return isinstance(name, str) and BRAIN_ID.fullmatch(name) is not None and ".." not in name
+
+
+def direction_problem(own_wall, target_wall):
+    """Why a brain in own_wall may not link to a brain in target_wall, or None when it may."""
+    if own_wall == SHARED_WALL:
+        return None if target_wall == SHARED_WALL else "a shared brain links only to other shared brains"
+    if target_wall in (own_wall, SHARED_WALL):
+        return None
+    return "a link between two walls is refused; a brain links within its own wall or down to a shared brain"
+
+
+def load_brains(config, brain_id, wall):
+    """Read the brains a record may link to: brain ID -> wall, each checked against the direction rule."""
+    brains = config.get("brains", {})
+    if not isinstance(brains, dict):
+        raise ValueError("brains must be an object that maps a brain ID to its wall," + BRAINS_HINT)
+    if "brains" in config and wall is None:
+        raise ValueError("wall is required when brains is declared, for example: \"wall\": \"example-company\"")
+    declared = {}
+    for number, (name, entry) in enumerate(brains.items(), start=1):
+        where = f"brains entry {number}"
+        if not valid_brain_id(name):
+            raise ValueError(f"{where}: a brain ID uses lowercase letters, digits, '-', '_' and '.',{BRAINS_HINT}")
+        if name == brain_id:
+            raise ValueError(f"{where} names this brain itself; a link within the brain is a plain record ID")
+        if not isinstance(entry, dict) or "wall" not in entry or not set(entry) <= set(BRAIN_ENTRY_KEYS):
+            raise ValueError(f"{where}: each brain is an object with a wall and, optionally, a repository and a"
+                             f" revision,{BRAINS_HINT}")
+        target_wall = require_wall(entry["wall"], f"{where}: wall")
+        for key in BRAIN_ENTRY_KEYS[1:]:
+            value = entry.get(key, "-")
+            if not isinstance(value, str) or not value.strip() or value.splitlines() != [value]:
+                raise ValueError(f"{where}: {key} must be a non-empty, single-line string")
+        problem = direction_problem(wall, target_wall)
+        if problem:
+            raise ValueError(f"{where}: {problem}")
+        declared[name] = target_wall
+    return declared
+
+
+def load_registry(path):
+    """Read a gate's registry: the walls it allows and every brain it knows, each with its wall."""
+    try:
+        try:
+            data = parse_json(read_text(path))
+        except json.JSONDecodeError as error:
+            raise ValueError(f"line {error.lineno}: invalid JSON: {error.msg} at column {error.colno}") from None
+        # type() keeps out true, which Python counts as 1, and 1.0.
+        if (not isinstance(data, dict) or set(data) != {"registry", "walls", "brains"}
+                or type(data["registry"]) is not int or data["registry"] != 1):
+            raise ValueError("expected an object with \"registry\": 1, \"walls\" and \"brains\"")
+        walls = data["walls"]
+        if not isinstance(walls, list) or not walls or len(set(map(str, walls))) != len(walls):
+            raise ValueError("walls must be a non-empty list of wall names with no duplicates")
+        for number, wall in enumerate(walls, start=1):
+            require_wall(wall, f"walls item {number}")
+        if not isinstance(data["brains"], dict):
+            raise ValueError("brains must be an object that maps a brain ID to its wall")
+        known = {}
+        for number, (name, entry) in enumerate(data["brains"].items(), start=1):
+            where = f"brains entry {number}"
+            if not valid_brain_id(name):
+                raise ValueError(f"{where}: a brain ID uses lowercase letters, digits, '-', '_' and '.'")
+            if not isinstance(entry, dict) or set(entry) != {"wall"}:
+                raise ValueError(f"{where}: each brain is an object with a wall and nothing else")
+            if require_wall(entry["wall"], f"{where}: wall") not in walls:
+                raise ValueError(f"{where}: its wall is not listed under walls")
+            known[name] = entry["wall"]
+    except (OSError, ValueError) as error:
+        raise prefixed("registry", error) from error
+    return set(walls), known
+
+
+def check_registry(config, registry, expected_id):
+    """Hold brain.json's ID, wall and declared brains to the registry and the brain ID the gate
+    passes. The expected ID comes from the gate, not from the brain, so a writer cannot take the
+    identity, and with it the wall, of another brain the registry lists."""
+    walls, known = registry
+    try:
+        if expected_id not in known:
+            raise ValueError("the registry does not list the brain ID the gate expects (--expect-id)")
+        if config["id"] != expected_id:
+            raise ValueError("id is not the brain ID the gate expects (--expect-id); a brain keeps the ID its gate"
+                             " registered, and a new ID needs a change to the gate first")
+        if config["wall"] is None:
+            raise ValueError("wall is required by the registry, for example: \"wall\": \"example-company\"")
+        if config["wall"] not in walls:
+            raise ValueError("wall is not a wall the registry lists")
+        if known.get(config["id"]) != config["wall"]:
+            raise ValueError("the registry does not list this brain with this wall")
+        for number, (name, wall) in enumerate(config["brains"].items(), start=1):
+            if known.get(name) != wall:
+                raise ValueError(f"brains entry {number}: the registry does not list that brain with that wall")
+    except ValueError as error:
+        raise prefixed("brain.json", error) from error
+
+
+def check_brain_link(target, config, where):
+    """Check a '<brain>:<id>' link: well formed, another brain, declared under brains."""
+    brain_name, record_id = target.split(":", 1)
+    if not valid_brain_id(brain_name) or not RECORD_ID.fullmatch(record_id) or ".." in record_id:
+        raise ValueError(f"{where}: a link to another brain is written <brain>:<id>,{LINK_HINT}")
+    if brain_name == config["id"]:
+        raise ValueError(f"{where} names this brain; a link within the brain is a plain record ID")
+    if brain_name not in config["brains"]:
+        raise ValueError(f"{where} names a brain that brain.json does not declare under brains;"
+                         f" declare it with its wall,{BRAINS_HINT}")
+
+
+def outbound_links(record):
+    """Every link of a record, local IDs and '<brain>:<id>', the deprecated shared_reference included."""
+    links = set(record["links"])
+    if isinstance(record.get("shared_reference"), str):
+        links.add(record["shared_reference"])
+    return sorted(links)
+
+
+def validate_references(records, config):
+    """Check links, shared_reference and successors; return the deprecation warnings."""
+    warnings = []
     for _, (relative, record, positions) in sorted(records.items()):
         where = f"{relative.as_posix()}: line {positions.get('links')}"
         for number, target in enumerate(record["links"], start=1):
-            if target not in records:
+            if ":" in target:
+                check_brain_link(target, config, f"{where}: links item {number}")
+            elif target not in records:
                 raise ValueError(f"{where}: links item {number} names an unknown local record;"
                                  " links take record IDs, for example: links: [tool-return]")
+        if "shared_reference" in record:
+            # diagram-contracts wrote cross-brain links in this field before 0.1.4. It is read for
+            # a transition period, checked like a link and reported as deprecated.
+            line = f"{relative.as_posix()}: line {positions.get('shared_reference')}"
+            value = record["shared_reference"]
+            if not isinstance(value, str) or ":" not in value:
+                raise ValueError(f"{line}: shared_reference must name a record of another brain as <brain>:<id>;"
+                                 f" from kit 0.1.4 write it in links,{LINK_HINT}")
+            check_brain_link(value, config, f"{line}: shared_reference")
+            warnings.append(f"{line}: shared_reference is deprecated from kit 0.1.4 and a later version refuses"
+                            " it; write the same <brain>:<id> in links and remove the field")
         successor = record.get("successor")
         if successor is not None and successor not in records:
             raise ValueError(f"{relative.as_posix()}: line {positions.get('successor')}: successor names an unknown"
@@ -922,7 +1164,12 @@ def validate_references(records):
             chain.add(record_id)
             record_id = records[record_id][1].get("successor")
         finished.update(chain)
+    return warnings
 
+
+# Files the map command writes into the brain root; a record cannot cite them as evidence.
+GENERATED_NAMES = {"map.md", "links.json"}
+GENERATED_FILES = {"MAP.md", "LINKS.json"}
 
 # Files an operating system writes into folders on its own; the check skips them in records/.
 OPERATING_SYSTEM_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
@@ -959,16 +1206,24 @@ def load_config(root):
             raise ValueError(f"line {error.lineno}: invalid JSON: {error.msg} at column {error.colno}") from None
         if not isinstance(config, dict):
             raise ValueError("expected a JSON object")
+        check_decoded(config)
         brain_id = require_text(config, "id")
+        if not valid_brain_id(brain_id):
+            raise ValueError("id must be a brain ID: lowercase letters, digits, '-', '_' and '.', starting with a"
+                             " letter or digit, at most 100 characters, with no spaces, ':' or '..', for example:"
+                             " \"id\": \"night-garden\"")
         types = require_strings(config, "types")
         if not types or len(set(types)) != len(types):
             raise ValueError("types must contain at least one type with no duplicates")
+        wall = require_wall(config["wall"], "wall") if "wall" in config else None
+        brains = load_brains(config, brain_id, wall)
     except (OSError, ValueError) as error:
         raise prefixed("brain.json", error) from error
-    return brain_id, types
+    return {"id": brain_id, "types": types, "wall": wall, "brains": brains}
 
 
-def load_brain(root):
+def load_brain(root, registry=None, expected_id=None):
+    """Check the brain at root; return its config, its records and the deprecation warnings."""
     records_dir = root / "records"
     if not inside_root(root, records_dir).is_dir():
         raise ValueError("records/ must be a directory")
@@ -977,7 +1232,9 @@ def load_brain(root):
     except OSError as error:
         raise prefixed("records/", error) from error
     check_file_names(root, record_files)
-    brain_id, types = load_config(root)
+    config = load_config(root)
+    if registry is not None:
+        check_registry(config, registry, expected_id)
     records = {}
     cited = []
     for path in record_files:
@@ -994,11 +1251,16 @@ def load_brain(root):
             check_content(text)
             positions = {}
             record = read_frontmatter(text, positions)
+            check_decoded(record, positions)
             try:
-                cited.extend(validate_record(root, path, record, types))
+                sources = validate_record(root, path, record, config["types"])
+                cited.extend(sources)
             except FieldError as error:
                 line = positions.get(error.field)
                 raise ValueError(f"line {line}: {error}" if line else str(error)) from error
+            if any(source.parent == root and source.name.lower() in GENERATED_NAMES for source in sources):
+                raise ValueError(f"line {positions.get('sources')}: sources cites MAP.md or LINKS.json, a file the"
+                                 " map command writes; cite the evidence itself, for example a copy under sources/")
             check_body_links(path, text)
             record_id = record["id"]
             if record_id in records:
@@ -1008,12 +1270,21 @@ def load_brain(root):
             raise prefixed(relative, error) from error
         records[record_id] = (relative, record, positions)
 
-    validate_references(records)
+    warnings = validate_references(records, config)
     published = published_files(root, cited)
     check_file_names(root, published)
     for path in published:
-        check_file_content(root, path, path.relative_to(root))
-    return brain_id, {record_id: (relative, record) for record_id, (relative, record, _) in records.items()}
+        # MAP.md is generated: its link brackets could turn a title such as INST into a chat role
+        # marker. The instruction rules run on the records, where the writer wrote the text.
+        check_file_content(root, path, path.relative_to(root), not is_generated_file(root, path))
+    return config, {record_id: (relative, record) for record_id, (relative, record, _) in records.items()}, warnings
+
+
+def is_generated_file(root, path):
+    """Only the exact MAP.md and LINKS.json in the brain's root are generated, and check compares them with
+    regenerated output. A case variant such as map.md is a separate, author-written file on a case-sensitive
+    filesystem, so it keeps every content rule."""
+    return path.parent == root and path.name in GENERATED_FILES
 
 
 def escape_markdown(text):
@@ -1032,6 +1303,80 @@ def render_map(brain_id, records):
     return "\n".join(lines) + "\n"
 
 
+def render_json(value):
+    return json.dumps(value, indent=2, ensure_ascii=True) + "\n"
+
+
+def render_links(config, records):
+    """LINKS.json: each record's status, its links out (local IDs and <brain>:<id>) and the local
+    records that link to it, sorted by ID, so the file is the same on every run."""
+    inbound = {record_id: set() for record_id in records}
+    for record_id, (_, record) in records.items():
+        for target in outbound_links(record):
+            if ":" not in target:
+                inbound[target].add(record_id)
+    entries = [{"id": record_id, "status": records[record_id][1]["status"],
+                "links_out": outbound_links(records[record_id][1]), "links_in": sorted(inbound[record_id])}
+               for record_id in sorted(records)]
+    return render_json({"format": 1, "brain": config["id"], "wall": config["wall"], "records": entries})
+
+
+def render_inbound(root, referrers):
+    """List the links into the brain at root from the other brains given, all read from disk.
+
+    Each brain passes the full check first. A referrer that declares this brain must declare it
+    with the wall this brain's own brain.json gives, and every record it links to must exist here."""
+    config, records, warnings = load_checked_brain(root)
+    if config["wall"] is None:
+        raise ValueError("brain.json: wall is required to list inbound links, for example:"
+                         " \"wall\": \"shared\"")
+    seen = {config["id"]}
+    entries = []
+    for number, referrer in enumerate(referrers, start=1):
+        try:
+            other, other_records, other_warnings = load_checked_brain(referrer.resolve())
+        except (OSError, ValueError, RuntimeError) as error:
+            raise ValueError(f"referrer {number}: {describe(error)}") from error
+        warnings.extend(f"referrer {number}: {warning}" for warning in other_warnings)
+        if other["id"] in seen:
+            raise ValueError(f"referrer {number}: its brain ID is the target's or another referrer's")
+        seen.add(other["id"])
+        declared = other["brains"].get(config["id"])
+        if declared is None:
+            continue
+        if declared != config["wall"]:
+            raise ValueError(f"referrer {number}: brain.json declares the target brain with another wall than the"
+                             " target's own brain.json")
+        prefix = config["id"] + ":"
+        for record_id in sorted(other_records):
+            relative, record = other_records[record_id]
+            for target in outbound_links(record):
+                if not target.startswith(prefix):
+                    continue
+                local = target[len(prefix):]
+                if local not in records:
+                    raise ValueError(f"referrer {number}: {relative.as_posix()}: a link names a record the target"
+                                     " brain does not hold")
+                entries.append({"from": f"{other['id']}:{record_id}", "to": local,
+                                "status": records[local][1]["status"]})
+    entries.sort(key=lambda entry: (entry["to"], entry["from"]))
+    return render_json({"format": 1, "brain": config["id"], "inbound": entries}), warnings
+
+
+def check_rendered(name, content):
+    """Run the content check on generated output. Records and brain.json are checked as written,
+    but a JSON escape there, such as a backslash and u0067 for g, decodes into the output, so the
+    output is checked too. The instruction rules are left out: they run on the records, where
+    the writer wrote the text, and the syntax the kit adds, such as [title] or brain:id, could
+    form a false match."""
+    try:
+        check_content(content, instructions=False)
+    except ValueError as error:
+        raise prefixed(name, ValueError(
+            f"{describe(error)}\nthe value comes from a record or brain.json, possibly written with JSON escapes"
+            " such as \\u0067; remove it there and run map again")) from error
+
+
 def write_map(path, content, mode):
     temporary_path = None
     try:
@@ -1046,26 +1391,129 @@ def write_map(path, content, mode):
             temporary_path.unlink()
 
 
+LINKS_KEYS = {"format", "brain", "wall", "records"}
+LINKS_ENTRY_KEYS = {"id", "status", "links_out", "links_in"}
+
+
+def is_string_list(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def written_by_map(path, config):
+    """Whether the file at path is a LINKS.json map wrote for this brain: the full schema, with
+    this brain's ID and wall and a well-formed entry for each record."""
+    try:
+        data = parse_json(read_text(path))
+    except (OSError, ValueError, RuntimeError):
+        return False
+    if not (isinstance(data, dict) and set(data) == LINKS_KEYS and type(data["format"]) is int
+            and data["format"] == 1 and data["brain"] == config["id"] and isinstance(data["records"], list)):
+        return False
+    wall = data["wall"]
+    if not (wall is None if config["wall"] is None else isinstance(wall, str) and wall == config["wall"]):
+        return False
+    return all(isinstance(entry, dict) and set(entry) == LINKS_ENTRY_KEYS and isinstance(entry["id"], str)
+               and isinstance(entry["status"], str) and is_string_list(entry["links_out"])
+               and is_string_list(entry["links_in"]) for entry in data["records"])
+
+
+def refuse_a_user_links_file(root, config):
+    """map replaces LINKS.json only when it is an index map wrote, never a file of the writer's own."""
+    resolved = inside_root(root, root / "LINKS.json")
+    if resolved.exists() and not (resolved.is_file() and written_by_map(resolved, config)):
+        raise ValueError("LINKS.json in the brain root is not an index the map command wrote. The kit reserves"
+                         " that name for its generated index, so map does not overwrite the file: move it, for"
+                         " example to sources/links-notes.json, update the records that cite it, and run map"
+                         " again. If it is an old generated index, delete it and run map again.")
+
+
+def write_generated(root, name, content):
+    path = root / name
+    resolved = inside_root(root, path)
+    mode = S_IMODE(resolved.stat().st_mode) if resolved.is_file() else None
+    write_map(path, content, mode)
+
+
+def check_generated(root, name, content):
+    resolved = inside_root(root, root / name)
+    if not resolved.is_file() or read_text(resolved) != content:
+        raise ValueError(f"{name} is missing or stale. Regenerate it with the map command.")
+
+
+def generated_files(config, records):
+    """The files map writes, each content-checked: (name, content) pairs."""
+    generated = (("MAP.md", render_map(config["id"], records)), ("LINKS.json", render_links(config, records)))
+    for name, content in generated:
+        check_rendered(name, content)
+    return generated
+
+
+def load_checked_brain(root, registry=None, expected_id=None):
+    """The full check: the brain, then MAP.md and LINKS.json against what map would write."""
+    config, records, warnings = load_brain(root, registry, expected_id)
+    for name, content in generated_files(config, records):
+        check_generated(root, name, content)
+    return config, records, warnings
+
+
+class OnceAction(argparse.Action):
+    """An option a command line may give once: a second value would silently replace the first."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            parser.error(f"{option_string} may be given only once")
+        setattr(namespace, self.dest, values)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    # No abbreviations: a gate passes each option by its full name.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("command", choices=("map", "check"))
-    parser.add_argument("root", type=Path, help="directory containing brain.json and records/")
+    parser.add_argument("command", choices=("map", "check", "fields", "inbound"))
+    parser.add_argument("root", nargs="?", type=Path,
+                        help="directory containing brain.json and records/ (map, check and inbound)")
+    parser.add_argument("referrers", nargs="*", type=Path, help="inbound: other brain folders that may link to root")
+    parser.add_argument("--registry", type=Path, action=OnceAction, help="check: a gate's registry of walls and brains")
+    parser.add_argument("--expect-id", metavar="ID", action=OnceAction,
+                        help="check, required with --registry: the brain ID the gate expects at this folder")
     args = parser.parse_args(argv)
+    if args.command == "fields":
+        if args.root is not None:
+            parser.error("fields takes no brain folder")
+        sys.stdout.buffer.write(render_fields().encode("utf-8"))
+        return 0
+    if args.root is None:
+        parser.error("the following arguments are required: root")
+    if args.referrers and args.command != "inbound":
+        parser.error(f"{args.command} takes one brain folder")
+    if (args.registry is not None or args.expect_id is not None) and args.command != "check":
+        parser.error("--registry and --expect-id are options of check")
+    if (args.registry is None) != (args.expect_id is None):
+        parser.error("--registry and --expect-id go together: the gate passes its registry and the brain ID it"
+                     " expects at this folder, for example: check brain --registry registry.json --expect-id tool-room")
+    if args.expect_id is not None and not valid_brain_id(args.expect_id):
+        parser.error("--expect-id must be a brain ID of lowercase letters, digits, '-', '_' and '.'")
     try:
         root = args.root.resolve()
-        brain_id, records = load_brain(root)
-        expected = render_map(brain_id, records)
-        map_path = root / "MAP.md"
-        resolved_map = inside_root(root, map_path)
-        if args.command == "map":
-            mode = S_IMODE(resolved_map.stat().st_mode) if resolved_map.is_file() else None
-            write_map(map_path, expected, mode)
-        elif not resolved_map.is_file() or read_text(resolved_map) != expected:
-            raise ValueError("MAP.md is missing or stale. Regenerate it with the map command.")
+        if args.command == "inbound":
+            output, warnings = render_inbound(root, args.referrers)
+            check_rendered("inbound output", output)
+        elif args.command == "map":
+            config, records, warnings = load_brain(root)
+            generated = generated_files(config, records)
+            refuse_a_user_links_file(root, config)
+            for name, content in generated:
+                write_generated(root, name, content)
+        else:
+            registry = load_registry(args.registry) if args.registry is not None else None
+            _, _, warnings = load_checked_brain(root, registry, args.expect_id)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"brain: {describe(error)}", file=sys.stderr)
         return 1
+    for warning in warnings:
+        print(f"brain: warning: {warning}", file=sys.stderr)
+    if args.command == "inbound":
+        sys.stdout.buffer.write(output.encode("utf-8"))
     return 0
 
 

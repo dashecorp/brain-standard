@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "brain": "night-garden",
+  "wall": null,
+  "records": [
+    {
+      "id": "can-return-east",
+      "status": "superseded",
+      "links_out": [],
+      "links_in": []
+    },
+    {
+      "id": "can-return-north",
+      "status": "current",
+      "links_out": [],
+      "links_in": []
+    }
+  ]
+}
